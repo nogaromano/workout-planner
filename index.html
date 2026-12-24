@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>מתכנן אימונים לסטודנטים</title>
+<style>
+  body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; color: #222; }
+  header { background: #257de0; color: white; padding: 16px; text-align: center; }
+  nav { display: flex; justify-content: center; gap: 8px; padding: 12px; }
+  nav button { padding: 8px 18px; border: 1px solid #257de0; background: white; color: #257de0;
+               border-radius: 20px; cursor: pointer; font-size: 15px; }
+  nav button.active { background: #257de0; color: white; }
+  main { max-width: 640px; margin: 0 auto; padding: 0 16px 32px; }
+  .card { background: white; border-radius: 12px; padding: 16px; margin-bottom: 12px;
+          box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+  .card button { margin-left: 6px; padding: 6px 14px; border: none; border-radius: 8px; cursor: pointer; }
+  .done-btn { background: #2e9e5b; color: white; }
+  .missed-btn { background: #f47230; color: white; }
+  .cancel-btn { background: #ddd; color: #333; }
+  .status-done { color: #2e9e5b; font-weight: bold; }
+  .status-missed { color: #f47230; font-weight: bold; }
+  label { display: block; margin: 10px 0 4px; }
+  input, select { padding: 8px; width: 100%; box-sizing: border-box; border: 1px solid #ccc; border-radius: 8px; }
+  .primary { background: #257de0; color: white; border: none; padding: 10px 20px;
+             border-radius: 8px; cursor: pointer; margin-top: 14px; font-size: 15px; }
+  .progress { font-size: 20px; text-align: center; padding: 8px; }
+</style>
+</head>
+<body>
+<header><h1>מתכנן אימונים לסטודנטים</h1></header>
+<nav>
+  <button id="tab-week" class="active" onclick="showScreen('week')">השבוע שלי</button>
+  <button id="tab-summary" onclick="showScreen('summary')">סיכום</button>
+  <button id="tab-settings" onclick="showScreen('settings')">הגדרות</button>
+</nav>
+<main>
+  <section id="screen-week">
+    <div class="card">
+      <label>בחרו שבוע:</label>
+      <select id="week-select" onchange="renderWeek()"></select>
+      <div class="progress" id="progress"></div>
+    </div>
+    <div id="sessions"></div>
+    <div class="card">
+      <h3>הוספת חלון פנוי</h3>
+      <label>יום:</label>
+      <select id="new-day">
+        <option value="Sun">ראשון</option><option value="Mon">שני</option>
+        <option value="Tue">שלישי</option><option value="Wed">רביעי</option>
+        <option value="Thu">חמישי</option><option value="Fri">שישי</option>
+        <option value="Sat">שבת</option>
+      </select>
+      <label>שעת התחלה:</label><input type="time" id="new-start" value="18:00">
+      <label>שעת סיום:</label><input type="time" id="new-end" value="19:00">
+      <label>רמת עומס של היום (1 רגוע, 3 עמוס):</label>
+      <select id="new-load"><option>1</option><option>2</option><option>3</option></select>
+      <button class="primary" onclick="addSlot()">הוספה ושיבוץ מחדש</button>
+      <p id="add-msg"></p>
+    </div>
+  </section>
+  <section id="screen-summary" style="display:none"><div id="summary"></div></section>
+  <section id="screen-settings" style="display:none">
+    <div class="card">
+      <h3>הגדרות</h3>
+      <label>יעד אימונים בשבוע:</label>
+      <select id="goal-select"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
+      <button class="primary" onclick="saveGoal()">שמירה ושיבוץ מחדש</button>
+      <p>הנתונים נטענים מקובצי ה-CSV שהמחברת ב-Colab יצרה.</p>
+    </div>
+  </section>
+</main>
+<script>
+// ===== Model: הנתונים. נטענים מקובצי ה-CSV, עם גיבוי מובנה אם הטעינה נכשלת =====
+const DAY_HE = {Sun:"ראשון",Mon:"שני",Tue:"שלישי",Wed:"רביעי",Thu:"חמישי",Fri:"שישי",Sat:"שבת"};
+const TYPE_HE = {strength:"כוח",running:"ריצה",yoga:"יוגה"};
+const TYPES = ["strength","running","yoga"];
+let workouts = [], durations = {}, slots = [], weeklyGoal = 2, nextSlotId = 1000;
+let sessions = [];   // {slotId, workoutId, status: planned/done/missed}
+
+const FALLBACK = {
+  workouts: "workout_id,type,variant,default_duration_min\n1,strength,short,30\n2,strength,long,60\n3,running,short,25\n4,running,long,45\n5,yoga,short,20\n6,yoga,long,45",
+  user_durations: "user_id,workout_id,duration_min\n1,1,35\n1,2,60\n1,3,25\n1,4,40\n1,5,20\n1,6,45",
+  free_slots: "slot_id,user_id,week,day,start_time,end_time,load_level\n1,1,1,Mon,20:00,20:20,2\n2,1,1,Wed,18:00,18:45,1\n3,1,1,Thu,18:00,18:45,1\n5,1,2,Sun,08:00,08:20,2\n6,1,2,Sun,18:00,19:30,3\n8,1,3,Sun,07:00,08:30,3\n9,1,3,Sun,12:00,12:40,2\n10,1,3,Tue,18:00,19:00,2\n11,1,3,Thu,20:00,21:30,2\n12,1,4,Tue,08:00,08:30,1\n13,1,4,Wed,20:00,20:40,1\n14,1,4,Thu,18:00,18:40,1\n15,1,4,Fri,19:00,19:30,1\n16,1,4,Sat,18:00,19:15,1\n17,1,5,Tue,17:00,18:00,1\n18,1,5,Wed,12:00,12:30,1\n19,1,5,Wed,20:00,21:15,2\n20,1,5,Fri,18:00,19:30,2\n21,1,5,Sat,07:00,08:15,3\n22,1,6,Sun,20:00,21:30,1\n23,1,6,Mon,08:00,09:15,1"
+};
+
+function parseCsv(text) {
+  const lines = text.trim().split("\n");
+  const headers = lines[0].split(",");
+  return lines.slice(1).map(line => {
+    const values = line.split(",");
+    const row = {};
+    headers.forEach((h, i) => row[h] = values[i]);
+    return row;
+  });
+}
+
+async function loadCsv(name) {
+  try {
+    const res = await fetch(name + ".csv");
+    if (!res.ok) throw new Error("not found");
+    return await res.text();
+  } catch (e) { return FALLBACK[name]; }
+}
+
+async function loadData() {
+  workouts = parseCsv(await loadCsv("workouts")).map(r => ({
+    id: +r.workout_id, type: r.type, variant: r.variant }));
+  parseCsv(await loadCsv("user_durations")).forEach(r => durations[+r.workout_id] = +r.duration_min);
+  slots = parseCsv(await loadCsv("free_slots")).map(r => ({
+    id: +r.slot_id, week: +r.week, day: r.day, start: r.start_time, end: r.end_time, load: +r.load_level }));
+  planAllWeeks();
+  const sel = document.getElementById("week-select");
+  [1,2,3,4,5,6].forEach(w => sel.innerHTML += `<option value="${w}">שבוע ${w}</option>`);
+  renderWeek();
+}
+
+// ===== Controller: לוגיקת השיבוץ, אותם כללים כמו במחברת =====
+function minutesBetween(start, end) {
+  const [h1,m1] = start.split(":").map(Number), [h2,m2] = end.split(":").map(Number);
+  return (h2*60+m2) - (h1*60+m1);
+}
+function fits(workout, slot) {           // כלל 1+2: נכנס בחלון, אין ארוך ביום עמוס
+  if (slot.load === 3 && workout.variant === "long") return false;
+  return durations[workout.id] <= minutesBetween(slot.start, slot.end);
+}
+function chooseWorkout(slot, lastType) {  // כלל 4: רוטציה כוח, ריצה, יוגה
+  const start = (TYPES.indexOf(lastType) + 1) % TYPES.length;
+  for (let i = 0; i < TYPES.length; i++) {
+    const type = TYPES[(start + i) % TYPES.length];
+    const options = workouts.filter(w => w.type === type && fits(w, slot))
+                            .sort((a,b) => durations[b.id] - durations[a.id]);
+    if (options.length) return options[0];
+  }
+  return null;
+}
+function planWeek(week, lastType) {
+  const weekSlots = slots.filter(s => s.week === week)
+                         .sort((a,b) => a.load - b.load);   // כלל 3: ימים רגועים קודם
+  const busyDays = new Set(), planned = [];
+  for (const slot of weekSlots) {
+    if (planned.length >= weeklyGoal) break;
+    if (busyDays.has(slot.day)) continue;                  // כלל 5: אימון אחד ביום
+    const workout = chooseWorkout(slot, lastType);
+    if (workout) {
+      planned.push({slotId: slot.id, workoutId: workout.id, status: "planned"});
+      busyDays.add(slot.day); lastType = workout.type;
+    }
+  }
+  return {planned, lastType};
+}
+function planAllWeeks() {
+  sessions = []; let lastType = TYPES[TYPES.length - 1];
+  for (let week = 1; week <= 6; week++) {
+    const result = planWeek(week, lastType);
+    sessions = sessions.concat(result.planned); lastType = result.lastType;
+  }
+}
+function markMissed(index) {              // אימון שהוחמץ: מחפשים חלון חלופי באותו שבוע
+  const session = sessions[index];
+  session.status = "missed";
+  const slot = slots.find(s => s.id === session.slotId);
+  const workout = workouts.find(w => w.id === session.workoutId);
+  const busyDays = new Set(sessions.filter(s => s.status !== "missed")
+    .map(s => slots.find(x => x.id === s.slotId))
+    .filter(x => x.week === slot.week).map(x => x.day));
+  const usedSlots = new Set(sessions.map(s => s.slotId));
+  const alternative = slots.filter(s => s.week === slot.week && !usedSlots.has(s.id)
+      && !busyDays.has(s.day) && fits(workout, s)).sort((a,b) => a.load - b.load)[0];
+  if (alternative) sessions.push({slotId: alternative.id, workoutId: workout.id, status: "planned"});
+  renderWeek();
+}
+function addSlot() {
+  const week = +document.getElementById("week-select").value;
+  const day = document.getElementById("new-day").value;
+  const start = document.getElementById("new-start").value;
+  const end = document.getElementById("new-end").value;
+  const load = +document.getElementById("new-load").value;
+  const msg = document.getElementById("add-msg");
+  if (minutesBetween(start, end) <= 0) { msg.textContent = "שעת הסיום חייבת להיות אחרי שעת ההתחלה."; return; }
+  const overlap = slots.some(s => s.week === week && s.day === day && start < s.end && s.start < end);
+  if (overlap) { msg.textContent = "החלון חופף לחלון קיים באותו יום."; return; }
+  slots.push({id: nextSlotId++, week, day, start, end, load});
+  planAllWeeks(); msg.textContent = "החלון נוסף והשיבוץ עודכן."; renderWeek();
+}
+function saveGoal() {
+  weeklyGoal = +document.getElementById("goal-select").value;
+  planAllWeeks(); showScreen("week"); renderWeek();
+}
+
+// ===== View: הצגת המסכים =====
+function showScreen(name) {
+  ["week","summary","settings"].forEach(n => {
+    document.getElementById("screen-" + n).style.display = n === name ? "block" : "none";
+    document.getElementById("tab-" + n).classList.toggle("active", n === name);
+  });
+  if (name === "summary") renderSummary();
+}
+function renderWeek() {
+  const week = +document.getElementById("week-select").value;
+  const weekSessions = sessions.map((s, i) => ({...s, index: i}))
+    .filter(s => slots.find(x => x.id === s.slotId).week === week);
+  const done = weekSessions.filter(s => s.status === "done").length;
+  document.getElementById("progress").textContent = `התקדמות השבוע: ${done} מתוך ${weeklyGoal}`;
+  document.getElementById("sessions").innerHTML = weekSessions.length ? weekSessions.map(s => {
+    const slot = slots.find(x => x.id === s.slotId);
+    const workout = workouts.find(w => w.id === s.workoutId);
+    const statusText = s.status === "done" ? '<span class="status-done">בוצע ✓</span>'
+      : s.status === "missed" ? '<span class="status-missed">הוחמץ</span>' : "מתוכנן";
+    const buttons = s.status === "planned" ?
+      `<button class="done-btn" onclick="sessions[${s.index}].status='done';renderWeek()">בוצע</button>
+       <button class="missed-btn" onclick="markMissed(${s.index})">הוחמץ</button>
+       <button class="cancel-btn" onclick="sessions.splice(${s.index},1);renderWeek()">ביטול</button>` : "";
+    return `<div class="card"><b>${TYPE_HE[workout.type]}</b> (${workout.variant === "short" ? "קצר" : "ארוך"}, ${durations[workout.id]} דקות)<br>
+      יום ${DAY_HE[slot.day]}, ${slot.start}–${slot.end}, עומס ${slot.load}<br>${statusText}<br>${buttons}</div>`;
+  }).join("") : '<div class="card">אין אימונים משובצים השבוע. נסו להוסיף חלון פנוי.</div>';
+}
+function renderSummary() {
+  let html = "";
+  for (let week = 1; week <= 6; week++) {
+    const ws = sessions.filter(s => slots.find(x => x.id === s.slotId).week === week);
+    const done = ws.filter(s => s.status === "done").length;
+    const missed = ws.filter(s => s.status === "missed").length;
+    html += `<div class="card">שבוע ${week}: בוצעו ${done}, הוחמצו ${missed}, מתוכננים ${ws.length - done - missed}</div>`;
+  }
+  document.getElementById("summary").innerHTML = html;
+}
+loadData();
+</script>
+</body>
+</html>
