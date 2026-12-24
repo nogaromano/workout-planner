@@ -1,0 +1,7 @@
+workout_id,type,variant,default_duration_min
+1,strength,short,30
+2,strength,long,60
+3,running,short,25
+4,running,long,45
+5,yoga,short,20
+6,yoga,long,45

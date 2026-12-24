@@ -1,0 +1,15 @@
+session_id,slot_id,workout_id,status
+1,2,1,missed
+2,3,4,missed
+3,5,5,missed
+4,9,1,done
+5,10,4,done
+6,12,5,done
+7,13,1,missed
+8,17,4,done
+9,18,5,missed
+10,22,2,missed
+11,23,4,done
+12,6,5,done
+13,14,1,done
+14,19,5,done
