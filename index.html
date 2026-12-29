@@ -66,6 +66,20 @@
       <button class="primary" onclick="buildPlan()">בניית תוכנית אימונים</button>
       <button class="secondary" onclick="loadDemo()">טעינת נתוני דוגמה</button>
     </div>
+    <div class="card">
+      <h3>שאלון קצר למשתמשים</h3>
+      <p>הנתונים נאספים לצורך מטלת הקורס בלבד, בלי שם ובלי פרטים מזהים. אפשר לדלג.</p>
+      <label>שנת לימודים:</label>
+      <select id="survey-year"><option value="">בחרו</option><option>1</option><option>2</option><option>3</option><option>4+</option></select>
+      <label>כמה אימונים בשבוע אתם רוצים?</label>
+      <select id="survey-goal"><option value="">בחרו</option><option>1</option><option>2</option><option>3</option><option>4</option></select>
+      <label>מה הכי מקשה עליכם להתאמן?</label>
+      <select id="survey-barrier"><option value="">בחרו</option><option value="time">אין זמן</option><option value="motivation">מוטיבציה</option><option value="schedule">לו"ז משתנה</option><option value="energy">עייפות</option></select>
+      <label>האפליקציה עזרה לכם לתכנן? (1 בכלל לא, 5 מאוד)</label>
+      <select id="survey-helpful"><option value="">בחרו</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+      <button class="primary" onclick="saveSurvey()">שמירת תשובות</button>
+      <p id="survey-msg"></p>
+    </div>
   </section>
 
   <!-- מסך השבוע שלי: האימונים המשובצים -->
@@ -84,7 +98,7 @@
       <label>יעד אימונים בשבוע:</label>
       <select id="goal-select"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>
       <button class="primary" onclick="saveGoal()">שמירה ושיבוץ מחדש</button>
-      <p>קטלוג האימונים והמשכים האישיים נטענים מקובצי ה-CSV שהמחברת ב-Colab יצרה.</p>
+      <p>קטלוג האימונים והמשכים האישיים נטענים מקובצי ה-CSV שהמחברת ב-Colab יצרה.</p><button class="secondary" onclick="exportData()">הורדת נתונים שנאספו (CSV)</button><p id="export-msg"></p>
     </div>
   </section>
 </main>
@@ -247,6 +261,19 @@ function renderSummary() {
   document.getElementById("summary").innerHTML =
     `<div class="card">השבוע: בוצעו ${done} מתוך יעד ${weeklyGoal}, הוחמצו ${missed}, מתוכננים ${planned}.</div>
      <div class="card">חלונות פנויים שהוזנו: ${slots.length}</div>`;
+}
+
+function saveSurvey(){
+  const row={timestamp:new Date().toISOString(),study_year:document.getElementById("survey-year").value,wanted_workouts:document.getElementById("survey-goal").value,barrier:document.getElementById("survey-barrier").value,helpfulness:document.getElementById("survey-helpful").value,slots_entered:slots.length,weekly_goal:weeklyGoal,sessions_planned:sessions.length,sessions_done:sessions.filter(x=>x.status==="done").length,sessions_missed:sessions.filter(x=>x.status==="missed").length};
+  const data=JSON.parse(localStorage.getItem("workoutSurveyData")||"[]"); data.push(row); localStorage.setItem("workoutSurveyData",JSON.stringify(data));
+  document.getElementById("survey-msg").textContent="תודה, התשובות נשמרו.";
+}
+function exportData(){
+  const data=JSON.parse(localStorage.getItem("workoutSurveyData")||"[]");
+  if(!data.length){document.getElementById("export-msg").textContent="עדיין אין נתונים שנאספו.";return;}
+  const headers=Object.keys(data[0]);
+  const csv=[headers.join(",")].concat(data.map(r=>headers.map(h=>r[h]).join(","))).join("\n");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download="collected_data.csv"; a.click();
 }
 loadCatalog();
 </script>
